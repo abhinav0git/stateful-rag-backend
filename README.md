@@ -1,6 +1,6 @@
  # Stateful RAG via Local LLM & Vector DB
 
- A lightweight FastAPI backend that exposes a conversational LLM model with stateful memory.
+ A lightweight FastAPI backend that exposes a conversational LLM model with stateful memory (broken as of now).
  It runs entirely against your local LLM stack via Ollama and stores/retrieves memories from ChromaDB (cloud or local).
 
  ## About the app
