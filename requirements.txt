@@ -1,0 +1,8 @@
+fastapi
+uvicorn
+chromadb
+ollama
+pydantic
+python-multipart
+colorama
+python-dotenv
