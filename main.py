@@ -50,6 +50,17 @@ def health_check():
     status = "active" if agent else "error"
     return {"status": status, "system": "Local Memory LLM_Model"}
 
+@app.get("/memories")
+def get_memories():
+    if not agent:
+        raise HTTPException(status_code=500, detail="Agent system not initialized")
+    
+    try:
+        memories = agent.get_all_memories()
+        return {"memories": memories}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
 @app.post("/chat", response_model=ChatResponse)
 def chat(request: ChatRequest):
     if not agent:

@@ -57,3 +57,26 @@ class Memory:
             print(f"error querying memory: {e}")
             return []
         
+    # retrieve all memories
+    def get_all(self):
+        try:
+            results = self.collection.get()
+            
+            formatted_memories = []
+            if results['ids']:
+                for i in range(len(results['ids'])):
+                    item = {
+                        "id": results['ids'][i],
+                        "text": results['documents'][i],
+                        "metadata": results['metadatas'][i] if results['metadatas'] else {},
+                        "timestamp": results['metadatas'][i].get("timestamp") if results['metadatas'] else None
+                    }
+                    formatted_memories.append(item)
+            
+            # newest first
+            formatted_memories.sort(key=lambda x: x.get("timestamp") or 0, reverse=True)
+            return formatted_memories
+            
+        except Exception as e:
+            print(f"Error getting memories: {e}")
+            return []

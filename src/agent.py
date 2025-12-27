@@ -80,3 +80,6 @@ class LLM_Model:
             "response": cleaned_response,
             "context_used": relevant_docs
         }
+
+    def get_all_memories(self):
+        return self.memory.get_all()
