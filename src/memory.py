@@ -56,7 +56,18 @@ class Memory:
         except Exception as e:
             print(f"error querying memory: {e}")
             return []
-        
+    
+    # relevance scoring [retrieve memories with score >= 9 (critical info like names, allergies)]
+    def get_critical_memories(self):
+        try:
+            results = self.collection.get(
+                where={"score": {"$gte": 9}}
+            )
+            return results['documents'] if results['documents'] else []
+        except Exception as e:
+            print(f"error fetching critical memories: {e}")
+            return []
+    
     # retrieve all memories
     def get_all(self):
         try:
@@ -78,5 +89,5 @@ class Memory:
             return formatted_memories
             
         except Exception as e:
-            print(f"Error getting memories: {e}")
+            print(f"error getting all memories: {e}")
             return []

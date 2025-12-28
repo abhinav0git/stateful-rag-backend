@@ -44,6 +44,9 @@ data/chroma_db/
 *.db
 *.sqlite
 
+# DB JSON FILES (memory files for todo)
+data/*.json
+
 # Logs
 *.log
 logs/
