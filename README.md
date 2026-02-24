@@ -120,23 +120,23 @@ pkill -9 ollama
 
 **Default port:** 11434
 
-<!-- ## TODOs
+## TODOs
 
 ### 1. Episodic Memory (Summarization)
 
 Instead of deleting old messages, summarize them to keep a "running narrative" of the user's life.
 
-* [ ] **Create Summarizer Function:** Write a function in `llm.py` that takes a list of 10 messages and returns a single paragraph summary.
-* [ ] **Trigger on Buffer Full:** In `agent.py`, detect when `chat_history` exceeds 10 items.
-* [ ] **Save Summary:** Before clearing the history, send the summary to `memory.add()` (Vector DB) with metadata `{"type": "episodic_summary"}`.
+* [x] **Create Summarizer Function:** Write a function in `llm.py` that takes a list of 10 messages and returns a single paragraph summary.
+* [x] **Trigger on Buffer Full:** In `agent.py`, detect when `chat_history` exceeds 10 items.
+* [x] **Save Summary:** Before clearing the history, send the summary to `memory.add()` (Vector DB) with metadata `{"type": "episodic_summary"}`.
 
 ### 2. Relevance Scoring
 
 Ask the model to assign an Importance Score (1-10) to each fact. Stop treating "I like blue" the same as "I have a peanut allergy."
 
-* [ ] **Update Extraction Prompt:** Modify `extract_facts` in `llm.py` to output JSON like `{"fact": "...", "score": 9}`.
-* [ ] **Update Storage:** Save this score in the ChromaDB metadata: `metadata={"score": 9}`.
-* [ ] **Modify Retrieval:** Update `agent.py` to perform a "Hybrid Search":
+* [x] **Update Extraction Prompt:** Modify `extract_facts` in `llm.py` to output JSON like `{"fact": "...", "score": 9}`.
+* [x] **Update Storage:** Save this score in the ChromaDB metadata: `metadata={"score": 9}`.
+* [x] **Modify Retrieval:** Update `agent.py` to perform a "Hybrid Search":
 * *Always* fetch facts with `score >= 9` (Critical info).
 * Fetch other facts based on vector similarity (Contextual info).
 
@@ -144,15 +144,15 @@ Ask the model to assign an Importance Score (1-10) to each fact. Stop treating "
 
 Instead of just text, store Entities and Relationships. Move from "fuzzy" search to "structured" connections for things like deadlines and projects.
 
-* [ ] **Install NetworkX:** Run `pip install networkx`.
-* [ ] **Create Graph Engine:** Create `src/graph_memory.py` to handle adding nodes/edges and saving to `knowledge_graph.json`.
-* [ ] **Update LLM:** Add `extract_triplets` to `llm.py` to convert text into `(Subject, Relation, Object)`.
-* [ ] **Integrate:** In `agent.py`, call `extract_triplets` on every user message and feed the results into the graph.
+* [x] **Install NetworkX:** Run `pip install networkx`.
+* [x] **Create Graph Engine:** Create `src/graph_memory.py` to handle adding nodes/edges and saving to `knowledge_graph.json`.
+* [x] **Update LLM:** Add `extract_triplets` to `llm.py` to convert text into `(Subject, Relation, Object)`.
+* [x] **Integrate:** In `agent.py`, call `extract_triplets` on every user message and feed the results into the graph.
 
 ### 4. Create "State" Database
 
 Add a Database of State (SQL/JSON) alongside the Vector DB to track current Todo status, active projects, etc., separately from the "fuzzy" chat memory.
 
-* [ ] **Create Storage File:** Initialize an empty `data/todo_list.json`.
-* [ ] **Create Tool Functions:** Write Python functions for `add_todo(task)`, `list_todos()`, and `complete_todo(index)`.
-* [ ] **Enable Tool Use:** Update `agent.py` to allow the LLM to decide when to call these functions (e.g., if user says "Add to my list", call `add_todo`). -->
+* [x] **Create Storage File:** Initialize an empty `data/todo_list.json`.
+* [x] **Create Tool Functions:** Write Python functions for `add_todo(task)`, `list_todos()`, and `complete_todo(index)`.
+* [x] **Enable Tool Use:** Update `agent.py` to allow the LLM to decide when to call these functions (e.g., if user says "Add to my list", call `add_todo`).
