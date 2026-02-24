@@ -22,6 +22,8 @@ async def lifespan(app: FastAPI):
     
     yield  # The application runs here
     
+    if agent:
+        agent.shutdown()
     print("agent system goes byebye")
 
 # initialize app

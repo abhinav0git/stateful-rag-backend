@@ -1,8 +1,10 @@
 import re
+import queue
+import threading
 from src.memory import Memory
 from src.graph_memory import GraphMemory
 from src.tools import TodoEngine
-from src.llm import generate_response, extract_facts, summarize_messages, extract_triplets, detect_intent
+from src.llm import infer_turn, summarize_messages
 
 class LLM_Model:
     def __init__(self):
@@ -12,6 +14,10 @@ class LLM_Model:
         self.chat_history = [] 
         self.history_limit = 10 
         self.system_prompt = "You are a smart personal assistant. Use the provided Context to answer."
+        self._history_lock = threading.Lock()
+        self._persistence_queue = queue.Queue()
+        self._worker = threading.Thread(target=self._persistence_worker, daemon=True)
+        self._worker.start()
 
     def clean_response(self, text):
         
@@ -28,53 +34,117 @@ class LLM_Model:
     def process_message(self, user_message: str):
         print(f"processing: {user_message}")
 
-        # 1. tool execution
+        # 1. retrieval (Vector + Critical + Graph)
+        vector_docs = self.memory.query(user_message, n_results=8, top_k=4)
+        critical_docs = self.memory.get_critical_memories(limit=5)
+        graph_docs = self.graph.get_context(user_message, max_results=6)
+
+        # 2. single-call structured inference
+        with self._history_lock:
+            chat_snapshot = list(self.chat_history)
+
+        inference = infer_turn(
+            user_input=user_message,
+            chat_history=chat_snapshot,
+            context={
+                "critical_docs": critical_docs,
+                "graph_docs": graph_docs,
+                "vector_docs": vector_docs,
+            },
+            system_prompt=self.system_prompt,
+        )
+
+        # 3. tool execution
         tool_res = ""
-        intent = detect_intent(user_message)
-        if intent["tool"] != "none":
-            print(f"tool: {intent['tool']}")
-            if intent["tool"] == "add_todo": tool_res = self.todos.add_todo(intent["args"])
-            elif intent["tool"] == "list_todos": tool_res = self.todos.list_todos()
-            elif intent["tool"] == "complete_todo":
-                try: tool_res = self.todos.complete_todo(int(re.search(r'\d+', str(intent["args"])).group()))
-                except: tool_res = "invalid task number."
+        tool = inference.get("tool", {})
+        tool_name = tool.get("name", "none")
+        tool_args = tool.get("args", "")
+        if tool_name != "none":
+            print(f"tool: {tool_name}")
+            if tool_name == "add_todo":
+                tool_res = self.todos.add_todo(tool_args)
+            elif tool_name == "list_todos":
+                tool_res = self.todos.list_todos()
+            elif tool_name == "complete_todo":
+                try:
+                    task_num = int(re.search(r"\d+", str(tool_args)).group())
+                    tool_res = self.todos.complete_todo(task_num)
+                except Exception:
+                    tool_res = "invalid task number."
 
-        # 2. retrieval (Vector + Critical + Graph)
-        vector_docs = self.memory.query(user_message)
-        critical_docs = self.memory.get_critical_memories()
-        graph_docs = self.graph.get_context(user_message)
-        
-        context_str = f"""
-        [TOOLS] {tool_res}
-        [CRITICAL] {chr(10).join([f"★ {d}" for d in critical_docs])}
-        [GRAPH] {chr(10).join([f"🕸 {d}" for d in graph_docs])}
-        [VECTOR] {chr(10).join([f"- {d}" for d in vector_docs])}
-        """
+        response = self.clean_response(inference.get("response", ""))
+        if tool_res and tool_res.lower() not in response.lower():
+            response = f"{response}\n\n{tool_res}".strip()
 
-        # 3. generate
-        full_prompt = f"{self.system_prompt}\nCONTEXT:\n{context_str}\nCHAT:\n{chr(10).join(self.chat_history)}\nUser: {user_message}"
-        response = self.clean_response(generate_response(full_prompt))
-
-        # 4. memory storage
-        self.chat_history.append(f"User: {user_message}")
-        self.chat_history.append(f"AI: {response}")
-        
-        if len(self.chat_history) >= self.history_limit:
-            self.memory.add(summarize_messages(self.chat_history), metadata={"type": "episodic", "score": 5})
-            self.chat_history = []
-
-        # smartt storage
-        fact = extract_facts(user_message, response)
-        if fact:
-            self.memory.add(fact['fact'], metadata={"score": fact['score'], "type": "fact"})
-
-        triplets = extract_triplets(user_message)
-        for t in triplets: self.graph.add_relation(t['source'], t['relation'], t['target'])
+        # 4. async persistence queue
+        self._persistence_queue.put(
+            {
+                "user_message": user_message,
+                "response": response,
+                "fact": inference.get("fact"),
+                "triplets": inference.get("triplets", []),
+            }
+        )
 
         return {
             "response": response,
-            "context_used": vector_docs + graph_docs + ([tool_res] if tool_res else [])
+            "context_used": critical_docs + graph_docs + vector_docs + ([tool_res] if tool_res else [])
         }
 
     def get_all_memories(self):
         return self.memory.get_all()
+
+    def _persistence_worker(self):
+        while True:
+            payload = self._persistence_queue.get()
+
+            if payload is None:
+                self._persistence_queue.task_done()
+                break
+
+            try:
+                self._persist_turn(payload)
+            except Exception as e:
+                print(f"error persisting turn: {e}")
+            finally:
+                self._persistence_queue.task_done()
+
+    def _persist_turn(self, payload: dict):
+        user_message = payload.get("user_message", "")
+        response = payload.get("response", "")
+        fact = payload.get("fact")
+        triplets = payload.get("triplets", [])
+
+        summary_target = None
+        with self._history_lock:
+            self.chat_history.append(f"User: {user_message}")
+            self.chat_history.append(f"AI: {response}")
+
+            if len(self.chat_history) >= self.history_limit:
+                summary_target = list(self.chat_history)
+                self.chat_history = []
+
+        if summary_target:
+            summary = summarize_messages(summary_target)
+            if summary and summary.strip():
+                self.memory.add(summary.strip(), metadata={"type": "episodic", "score": 5})
+
+        if isinstance(fact, dict) and fact.get("text"):
+            self.memory.add(
+                fact["text"],
+                metadata={"score": int(fact.get("score", 5)), "type": "fact"}
+            )
+
+        if isinstance(triplets, list):
+            for triplet in triplets:
+                if not isinstance(triplet, dict):
+                    continue
+                self.graph.add_relation(
+                    triplet.get("source"),
+                    triplet.get("relation"),
+                    triplet.get("target")
+                )
+
+    def shutdown(self):
+        self._persistence_queue.put(None)
+        self._worker.join(timeout=3)

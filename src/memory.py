@@ -1,7 +1,7 @@
 import chromadb
 from chromadb.utils import embedding_functions
 from src.config import (DB_PATH, COLLECTION_NAME, EMBEDDING_MODEL, USE_CLOUD_DB, CHROMA_CLOUD_API_KEY, CHROMA_CLOUD_TENANT, CHROMA_CLOUD_DATABASE)
-import os, time, uuid
+import time, uuid, math
 
 class Memory:
     def __init__(self):
@@ -46,24 +46,92 @@ class Memory:
         )
 
     # query memory for top n most similar memories
-    def query(self, text: str, n_results: int = 3):
+    def query(self, text: str, n_results: int = 8, top_k: int = 4):
         try:
             results = self.collection.query(
                 query_texts=[text],
                 n_results=n_results
             )
-            return results['documents'][0] if results['documents'] else []
+            documents = results.get("documents", [[]])[0] if results.get("documents") else []
+            distances = results.get("distances", [[]])[0] if results.get("distances") else []
+            metadatas = results.get("metadatas", [[]])[0] if results.get("metadatas") else []
+
+            now = time.time()
+            ranked = []
+            for idx, doc in enumerate(documents):
+                if not doc:
+                    continue
+
+                distance = distances[idx] if idx < len(distances) else 1.0
+                metadata = metadatas[idx] if idx < len(metadatas) and metadatas[idx] else {}
+                try:
+                    distance_value = float(distance)
+                except Exception:
+                    distance_value = 1.0
+                try:
+                    timestamp = float(metadata.get("timestamp", now))
+                except Exception:
+                    timestamp = now
+
+                similarity = 1.0 / (1.0 + max(0.0, distance_value))
+                age_seconds = max(0.0, now - timestamp)
+                recency = math.exp(-age_seconds / 604800.0)  # 7-day decay
+                rank = (0.85 * similarity) + (0.15 * recency)
+
+                ranked.append((rank, similarity, timestamp, str(doc).strip()))
+
+            ranked.sort(key=lambda x: (x[0], x[1], x[2]), reverse=True)
+
+            deduped = []
+            seen = set()
+            for _, _, _, doc in ranked:
+                if doc not in seen:
+                    seen.add(doc)
+                    deduped.append(doc)
+                if len(deduped) >= top_k:
+                    break
+
+            return deduped
         except Exception as e:
             print(f"error querying memory: {e}")
             return []
     
     # relevance scoring [retrieve memories with score >= 9 (critical info like names, allergies)]
-    def get_critical_memories(self):
+    def get_critical_memories(self, limit: int = 5):
         try:
             results = self.collection.get(
                 where={"score": {"$gte": 9}}
             )
-            return results['documents'] if results['documents'] else []
+            documents = results.get("documents", []) or []
+            metadatas = results.get("metadatas", []) or []
+
+            ranked = []
+            for idx, doc in enumerate(documents):
+                if not doc:
+                    continue
+                metadata = metadatas[idx] if idx < len(metadatas) and metadatas[idx] else {}
+                try:
+                    score = int(metadata.get("score", 0))
+                except Exception:
+                    score = 0
+                try:
+                    timestamp = float(metadata.get("timestamp", 0))
+                except Exception:
+                    timestamp = 0.0
+                ranked.append((score, timestamp, str(doc).strip()))
+
+            ranked.sort(key=lambda x: (x[0], x[1]), reverse=True)
+
+            deduped = []
+            seen = set()
+            for _, _, doc in ranked:
+                if doc not in seen:
+                    seen.add(doc)
+                    deduped.append(doc)
+                if len(deduped) >= limit:
+                    break
+
+            return deduped
         except Exception as e:
             print(f"error fetching critical memories: {e}")
             return []
